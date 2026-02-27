@@ -28,6 +28,17 @@ export interface BackgroundTaskEvent {
   task: BackgroundTaskInfo;
 }
 
+export interface TeammateMessageEvent {
+  from: string;
+  content: string;
+  timestamp: number;
+}
+
+export interface TeammateStatusEvent {
+  name: string;
+  status: string;
+}
+
 export interface ChatEventMap {
   tool_call: [ToolCallEvent];
   tool_result: [ToolResultEvent];
@@ -35,6 +46,8 @@ export interface ChatEventMap {
   text_delta: [TextDeltaEvent];
   background_task_started: [BackgroundTaskEvent];
   background_task_complete: [BackgroundTaskEvent];
+  teammate_message: [TeammateMessageEvent];
+  teammate_status_changed: [TeammateStatusEvent];
 }
 
 export class ChatEventBus extends EventEmitter<ChatEventMap> {}

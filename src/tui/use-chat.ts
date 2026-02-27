@@ -1,14 +1,16 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Chat } from "../chat.js";
-import type { ToolCallEvent, ToolResultEvent, BackgroundTaskEvent } from "../chat-events.js";
+import type { ToolCallEvent, ToolResultEvent, BackgroundTaskEvent, TeammateMessageEvent, TeammateStatusEvent } from "../chat-events.js";
 import type { BackgroundTaskInfo } from "../background-task-manager.js";
 import type { AppContext, DisplayMessage, MessageType, ToolCallData, ToolResultData } from "./types.js";
+import type { TeamPanelInfo } from "./components/TeamPanel.js";
 
 interface UseChatReturn {
   messages: DisplayMessage[];
   loading: boolean;
   modelName: string;
   backgroundTasks: BackgroundTaskInfo[];
+  teamInfo: TeamPanelInfo | null;
   sendMessage: (text: string) => void;
   newChat: () => void;
   switchModel: (model: string) => void;
@@ -53,6 +55,7 @@ export function useChat(ctx: AppContext): UseChatReturn {
   const [modelName, setModelName] = useState(
     () => ctx.client.getActiveModel()?.alias || ctx.client.getActiveModel()?.name || "unknown"
   );
+  const [teamInfo, setTeamInfo] = useState<TeamPanelInfo | null>(null);
 
   const chatRef = useRef<Chat>(
     new Chat(ctx.client, ctx.systemPrompt, ctx.registry, {
@@ -65,6 +68,8 @@ export function useChat(ctx: AppContext): UseChatReturn {
   const loadingRef = useRef(false);
   // Queue of completed bg tasks that arrived while the model was busy
   const pendingNotifyRef = useRef<BackgroundTaskInfo[]>([]);
+  // Queue of teammate messages that arrived while the model was busy
+  const pendingTeammateRef = useRef<string[]>([]);
 
   const addMessage = useCallback(
     (type: MessageType, text: string, extra?: { toolCall?: ToolCallData; toolResult?: ToolResultData }) => {
@@ -114,11 +119,23 @@ export function useChat(ctx: AppContext): UseChatReturn {
    */
   const drainPendingNotifications = useCallback(() => {
     if (loadingRef.current) return;
-    const pending = pendingNotifyRef.current.splice(0);
-    if (pending.length === 0) return;
 
-    const text = pending.map(formatBgTaskResult).join("\n\n");
-    doSend(`[System] Background task(s) completed:\n${text}`, "system");
+    const pending = pendingNotifyRef.current.splice(0);
+    const pendingTeammate = pendingTeammateRef.current.splice(0);
+
+    const parts: string[] = [];
+
+    if (pending.length > 0) {
+      const text = pending.map(formatBgTaskResult).join("\n\n");
+      parts.push(`[System] Background task(s) completed:\n${text}`);
+    }
+
+    if (pendingTeammate.length > 0) {
+      parts.push(pendingTeammate.join("\n\n"));
+    }
+
+    if (parts.length === 0) return;
+    doSend(parts.join("\n\n"), "system");
   }, [doSend]);
 
   useEffect(() => {
@@ -183,22 +200,70 @@ export function useChat(ctx: AppContext): UseChatReturn {
       }
     };
 
+    const onTeammateMessage = (e: TeammateMessageEvent) => {
+      // 显示 teammate 消息
+      addMessage("teammate_message", `[Teammate ${e.from}]: ${e.content}`);
+
+      // 通知模型处理 teammate 消息
+      const notification = `[Team] Message from teammate "${e.from}":\n${e.content}`;
+      if (loadingRef.current) {
+        // 模型忙碌 — 加入待处理队列
+        pendingTeammateRef.current.push(notification);
+      } else {
+        // 模型空闲 — 立即发送
+        doSend(notification, "system");
+      }
+    };
+
+    // 刷新 TeamPanel 状态：从 TeamManager 读取最新成员列表
+    const refreshTeamInfo = () => {
+      const team = ctx.teamManager.getActiveTeam();
+      if (!team) {
+        setTeamInfo(null);
+        return;
+      }
+      setTeamInfo({
+        teamName: team.name,
+        members: ctx.teamManager.listMembers().map((m) => ({
+          name: m.name,
+          role: m.role,
+          status: m.status,
+          isLeader: m.isLeader,
+        })),
+      });
+    };
+
+    const onTeammateStatusChanged = (_e: TeammateStatusEvent) => {
+      refreshTeamInfo();
+    };
+
+    // tool_result 中可能包含 team_create / spawn_teammate / team_shutdown 的结果
+    // 用一个 wrapper 在 tool_result 后也刷新 team 状态
+    const onToolResultWithTeamRefresh = (e: ToolResultEvent) => {
+      onToolResult(e);
+      refreshTeamInfo();
+    };
+
     events.on("tool_call", onToolCall);
-    events.on("tool_result", onToolResult);
+    events.on("tool_result", onToolResultWithTeamRefresh);
     events.on("compressed", onCompressed);
     events.on("text_delta", onTextDelta);
     events.on("background_task_started", onBgTaskStarted);
     events.on("background_task_complete", onBgTaskComplete);
+    events.on("teammate_message", onTeammateMessage);
+    events.on("teammate_status_changed", onTeammateStatusChanged);
 
     return () => {
       events.off("tool_call", onToolCall);
-      events.off("tool_result", onToolResult);
+      events.off("tool_result", onToolResultWithTeamRefresh);
       events.off("compressed", onCompressed);
       events.off("text_delta", onTextDelta);
       events.off("background_task_started", onBgTaskStarted);
       events.off("background_task_complete", onBgTaskComplete);
+      events.off("teammate_message", onTeammateMessage);
+      events.off("teammate_status_changed", onTeammateStatusChanged);
     };
-  }, [ctx.events, addMessage, doSend]);
+  }, [ctx.events, ctx.teamManager, addMessage, doSend]);
 
   const sendMessage = useCallback(
     (text: string) => {
@@ -244,6 +309,7 @@ export function useChat(ctx: AppContext): UseChatReturn {
     loading,
     modelName,
     backgroundTasks,
+    teamInfo,
     sendMessage,
     newChat,
     switchModel,

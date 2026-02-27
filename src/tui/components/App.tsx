@@ -8,6 +8,7 @@ import { AgentsPanel } from "./AgentsPanel.js";
 import { SkillsPanel } from "./SkillsPanel.js";
 import { ModelsPanel } from "./ModelsPanel.js";
 import { BackgroundTaskBar } from "./BackgroundTaskBar.js";
+import { TeamPanel } from "./TeamPanel.js";
 import { useChat } from "../use-chat.js";
 import type { AppContext } from "../types.js";
 
@@ -16,7 +17,7 @@ interface AppProps {
 }
 
 export const App: React.FC<AppProps> = ({ ctx }) => {
-  const { messages, loading, modelName, backgroundTasks, sendMessage, newChat, switchModel, addSystemMessage } =
+  const { messages, loading, modelName, backgroundTasks, teamInfo, sendMessage, newChat, switchModel, addSystemMessage } =
     useChat(ctx);
   const [input, setInput] = useState("");
   /** Which panel is currently open, or null for the normal input box */
@@ -147,6 +148,7 @@ export const App: React.FC<AppProps> = ({ ctx }) => {
       <WelcomeBox />
       <MessageList messages={messages} />
       <BackgroundTaskBar tasks={backgroundTasks} />
+      <TeamPanel team={teamInfo} />
       {renderMiddle()}
       <StatusBar modelName={modelName} loading={loading} backgroundTaskCount={backgroundTasks.length} />
     </Box>

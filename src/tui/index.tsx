@@ -20,6 +20,14 @@ import { BackgroundTaskManager } from "../background-task-manager.js";
 import { SlashCommandRegistry } from "./slash-commands.js";
 import { App } from "./components/App.js";
 import type { AppContext } from "./types.js";
+import { TeamManager } from "../team/team-manager.js";
+import { TeamCreateTool } from "../tools/team-create-tool.js";
+import { SpawnTeammateTool } from "../tools/spawn-teammate-tool.js";
+import { TeamTaskCreateTool } from "../tools/team-task-create-tool.js";
+import { TeamTaskListTool } from "../tools/team-task-list-tool.js";
+import { TeamTaskUpdateTool } from "../tools/team-task-update-tool.js";
+import { TeamSendMessageTool } from "../tools/team-send-message-tool.js";
+import { TeamShutdownTool } from "../tools/team-shutdown-tool.js";
 
 export interface StartAppOptions {
   /** 覆盖 MODEL 环境变量，指定使用的模型 */
@@ -91,6 +99,26 @@ export async function startApp(options: StartAppOptions = {}): Promise<void> {
 
   const commands = new SlashCommandRegistry();
 
+  // ─── Team system ───
+  const teamManager = new TeamManager(client, registry, events);
+
+  // Register team tools for the leader
+  registry.register(new TeamCreateTool(teamManager));
+  registry.register(new SpawnTeammateTool(teamManager, registry));
+  registry.register(new TeamTaskCreateTool(teamManager));
+  registry.register(new TeamTaskListTool(teamManager));
+  registry.register(new TeamTaskUpdateTool(teamManager));
+  registry.register(new TeamSendMessageTool(teamManager, "leader"));
+  registry.register(new TeamShutdownTool(teamManager));
+
+  // Bridge TeamManager events to ChatEventBus
+  teamManager.on("teammate_message", (e) => {
+    events.emit("teammate_message", e);
+  });
+  teamManager.on("teammate_status_changed", (e) => {
+    events.emit("teammate_status_changed", e);
+  });
+
   const ctx: AppContext = {
     client,
     registry,
@@ -102,10 +130,12 @@ export async function startApp(options: StartAppOptions = {}): Promise<void> {
     events,
     bgManager,
     commands,
+    teamManager,
   };
 
-  // Kill all background tasks on exit
+  // Kill all background tasks and shut down teams on exit
   const cleanup = () => {
+    teamManager.shutdownAll();
     bgManager.killAll();
   };
   process.on("exit", cleanup);

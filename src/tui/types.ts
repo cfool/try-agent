@@ -7,6 +7,7 @@ import type { SkillLoader } from "../skills/skill-loader.js";
 import type { ChatEventBus } from "../chat-events.js";
 import type { BackgroundTaskManager } from "../background-task-manager.js";
 import type { SlashCommandRegistry } from "./slash-commands.js";
+import type { TeamManager } from "../team/team-manager.js";
 
 export type MessageType =
   | "user"
@@ -14,7 +15,8 @@ export type MessageType =
   | "tool_call"
   | "tool_result"
   | "error"
-  | "system";
+  | "system"
+  | "teammate_message";
 
 export interface ToolCallData {
   toolName: string;
@@ -57,4 +59,5 @@ export interface AppContext {
   events: ChatEventBus;
   bgManager: BackgroundTaskManager;
   commands: SlashCommandRegistry;
+  teamManager: TeamManager;
 }
