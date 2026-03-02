@@ -29,6 +29,7 @@ export class Chat {
   private bgManager?: BackgroundTaskManager;
   private pendingBgResults: BackgroundTaskInfo[] = [];
   private model?: string;
+  private bgTaskCompleteHandler?: (info: BackgroundTaskInfo) => void;
 
   constructor(
     client: ModelClient,
@@ -46,9 +47,10 @@ export class Chat {
     this.model = options.model;
 
     if (this.bgManager) {
-      this.bgManager.on("task_complete", (info) => {
+      this.bgTaskCompleteHandler = (info) => {
         this.pendingBgResults.push(info);
-      });
+      };
+      this.bgManager.on("task_complete", this.bgTaskCompleteHandler);
     }
   }
 
@@ -219,5 +221,16 @@ export class Chat {
 
   clear(): void {
     this.history = [];
+  }
+
+  /**
+   * 移除事件监听器，防止内存泄漏。
+   * 在替换 Chat 实例前应调用此方法。
+   */
+  dispose(): void {
+    if (this.bgManager && this.bgTaskCompleteHandler) {
+      this.bgManager.off("task_complete", this.bgTaskCompleteHandler);
+      this.bgTaskCompleteHandler = undefined;
+    }
   }
 }

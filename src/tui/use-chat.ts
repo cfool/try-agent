@@ -208,6 +208,7 @@ export function useChat(ctx: AppContext): UseChatReturn {
   );
 
   const newChat = useCallback(() => {
+    chatRef.current.dispose();
     chatRef.current = new Chat(ctx.client, ctx.systemPrompt, ctx.registry, {
       events: ctx.events,
       bgManager: ctx.bgManager,
