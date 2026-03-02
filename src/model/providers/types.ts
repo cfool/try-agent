@@ -26,6 +26,8 @@ export interface Message {
 export interface SendMessageOptions {
   systemInstruction?: string;
   tools?: ToolDefinition[];
+  /** Optional: specific model name to use for this request (overrides client default) */
+  model?: string;
 }
 
 export interface SendMessageResult {

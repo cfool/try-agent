@@ -5,12 +5,14 @@ export interface ToolCallEvent {
   name: string;
   args: string;
   rawArgs?: Record<string, unknown>;
+  callId: string;
 }
 
 export interface ToolResultEvent {
   name: string;
   output: string;
   isError: boolean;
+  callId: string;
 }
 
 export interface CompressedEvent {

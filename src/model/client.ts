@@ -47,10 +47,13 @@ export class ModelClient {
   }
 
   async sendMessage(messages: Message[], options?: SendMessageOptions): Promise<SendMessageResult> {
-    if (!this.currentModel || !this.providers.has(this.currentModel)) {
-      throw new Error("No model registered.");
+    const modelName = options?.model ?? this.currentModel;
+    if (!modelName || !this.providers.has(modelName)) {
+      throw new Error(
+        `Model "${modelName}" not found. Available: ${[...this.providers.keys()].join(", ")}`
+      );
     }
-    const provider = this.providers.get(this.currentModel)!.provider;
+    const provider = this.providers.get(modelName)!.provider;
     return provider.sendMessage(messages, options);
   }
 
@@ -58,10 +61,13 @@ export class ModelClient {
     messages: Message[],
     options?: SendMessageOptions
   ): AsyncGenerator<StreamChunk, void, unknown> {
-    if (!this.currentModel || !this.providers.has(this.currentModel)) {
-      throw new Error("No model registered.");
+    const modelName = options?.model ?? this.currentModel;
+    if (!modelName || !this.providers.has(modelName)) {
+      throw new Error(
+        `Model "${modelName}" not found. Available: ${[...this.providers.keys()].join(", ")}`
+      );
     }
-    const provider = this.providers.get(this.currentModel)!.provider;
+    const provider = this.providers.get(modelName)!.provider;
     yield* provider.streamMessage(messages, options);
   }
 }

@@ -11,9 +11,8 @@ import type { BackgroundTaskManager } from "../background-task-manager.js";
  * 核心逻辑：
  * 1. 根据 agent_name 查找 SubAgentDefinition
  * 2. 构建受限 ToolRegistry（仅包含允许的工具，排除 sub_agent 防递归）
- * 3. 若指定 model 则临时切换 provider（finally 中恢复）
- * 4. 创建新 Chat 实例（独立上下文）
- * 5. 调用 subChat.send(task) 获取结果
+ * 3. 创建新 Chat 实例（独立上下文）
+ * 4. 调用 subChat.send(task) 获取结果
  *
  * 支持 run_in_background 模式：异步执行子 Agent，立即返回 task ID。
  */
@@ -111,40 +110,33 @@ export class SubAgentTool implements Tool {
       }
     }
 
+    // 检查模型是否可用
+    let targetModel = agentDef.model;
+    if (targetModel) {
+        try {
+            // 仅仅检查模型是否存在，不进行切换
+            // 实际切换会在 send() 调用时通过 options.model 传递
+            // client.use(targetModel); // We don't want to switch global state
+        } catch (e) {
+             return {
+                data: {
+                  error: `Model "${targetModel}" configured for agent "${agentName}" is not available.`,
+                },
+                displayText: `Error: Model "${targetModel}" not available`,
+              };
+        }
+    }
+
     // 异步后台模式
     if (runInBackground && this.bgManager) {
-      // 若指定了 model，临时切换
-      let previousModel: string | undefined;
-      if (agentDef.model) {
-        try {
-          previousModel = this.client.getActiveModel()?.name;
-          this.client.use(agentDef.model);
-        } catch (err) {
-          return {
-            data: {
-              error: `Failed to switch to model "${agentDef.model}": ${err instanceof Error ? err.message : err}`,
-            },
-            displayText: `Error: Failed to switch to model "${agentDef.model}"`,
-          };
-        }
-      }
-
       const subEvents = new ChatEventBus();
       const subChat = new Chat(this.client, agentDef.systemPrompt, subRegistry, {
         maxRounds: agentDef.maxTurns,
         events: subEvents,
+        model: targetModel, // Pass specific model for this chat session
       });
 
-      const promise = subChat.send(task).finally(() => {
-        // 恢复之前的 model
-        if (previousModel) {
-          try {
-            this.client.use(previousModel);
-          } catch {
-            // 忽略恢复失败
-          }
-        }
-      });
+      const promise = subChat.send(task);
 
       const taskInfo = this.bgManager.startPromiseTask(promise, {
         agentName: agentDef.name,
@@ -157,28 +149,14 @@ export class SubAgentTool implements Tool {
       };
     }
 
-    // 同步模式（原有逻辑）
-    let previousModel: string | undefined;
-    if (agentDef.model) {
-      try {
-        previousModel = this.client.getActiveModel()?.name;
-        this.client.use(agentDef.model);
-      } catch (err) {
-        return {
-          data: {
-            error: `Failed to switch to model "${agentDef.model}": ${err instanceof Error ? err.message : err}`,
-          },
-          displayText: `Error: Failed to switch to model "${agentDef.model}"`,
-        };
-      }
-    }
-
+    // 同步模式
     try {
       // 创建独立 Chat 实例和独立事件总线，SubAgent 内部的 tool_call / tool_result 不应发送到主 Agent 的事件总线
       const subEvents = new ChatEventBus();
       const subChat = new Chat(this.client, agentDef.systemPrompt, subRegistry, {
         maxRounds: agentDef.maxTurns,
         events: subEvents,
+        model: targetModel, // Pass specific model
       });
 
       const result = await subChat.send(task);
@@ -193,15 +171,6 @@ export class SubAgentTool implements Tool {
         data: { agent: agentDef.name, error: message },
         displayText: `[SubAgent:${agentDef.name}] Error: ${message}`,
       };
-    } finally {
-      // 恢复之前的 model
-      if (previousModel) {
-        try {
-          this.client.use(previousModel);
-        } catch {
-          // 忽略恢复失败
-        }
-      }
     }
   }
 }

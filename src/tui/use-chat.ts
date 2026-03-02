@@ -127,12 +127,12 @@ export function useChat(ctx: AppContext): UseChatReturn {
       // tool_call 出现时结束当前流式消息
       streamingIdRef.current = null;
       addMessage("tool_call", `${e.name}(${e.args})`, {
-        toolCall: { toolName: e.name, args: e.args, rawArgs: e.rawArgs },
+        toolCall: { toolName: e.name, args: e.args, rawArgs: e.rawArgs, callId: e.callId },
       });
     };
     const onToolResult = (e: ToolResultEvent) => {
       addMessage(e.isError ? "error" : "tool_result", e.output, {
-        toolResult: { toolName: e.name, output: e.output, isError: e.isError },
+        toolResult: { toolName: e.name, output: e.output, isError: e.isError, callId: e.callId },
       });
     };
     const onCompressed = (e: { from: number; to: number }) => {

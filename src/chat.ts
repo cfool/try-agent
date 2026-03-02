@@ -14,6 +14,8 @@ export interface ChatOptions {
   events: ChatEventBus;
   /** 后台任务管理器（可选） */
   bgManager?: BackgroundTaskManager;
+  /** 指定使用的模型名称 (可选) */
+  model?: string;
 }
 
 export class Chat {
@@ -26,6 +28,7 @@ export class Chat {
   private events: ChatEventBus;
   private bgManager?: BackgroundTaskManager;
   private pendingBgResults: BackgroundTaskInfo[] = [];
+  private model?: string;
 
   constructor(
     client: ModelClient,
@@ -40,6 +43,7 @@ export class Chat {
     this.bgManager = options.bgManager;
     this.compressService = new ChatCompressService(client, this.events);
     this.maxRounds = options.maxRounds ?? 100;
+    this.model = options.model;
 
     if (this.bgManager) {
       this.bgManager.on("task_complete", (info) => {
@@ -81,7 +85,8 @@ export class Chat {
       if (task.type === "sub_agent") {
         summary.push(`Agent: ${task.agentName}`);
         summary.push(`Elapsed: ${elapsed}s`);
-        if (task.result) summary.push(`Result:\n${task.result.trimEnd()}`);
+        const label = task.status === "failed" ? "Error" : "Result";
+        if (task.result) summary.push(`${label}:\n${task.result.trimEnd()}`);
       } else {
         summary.push(`$ ${task.command}`);
         summary.push(`Exit code: ${task.exitCode ?? "N/A"}`);
@@ -129,6 +134,7 @@ export class Chat {
       const stream = this.client.streamMessage(messages, {
         systemInstruction: this.systemPrompt,
         tools: tools.length > 0 ? tools : undefined,
+        model: this.model,
       });
 
       for await (const chunk of stream) {
@@ -161,7 +167,7 @@ export class Chat {
       // 并发执行所有工具调用
       for (const fc of functionCalls) {
         const displayArgs = this.toolRegistry!.formatArgs(fc.name, fc.args);
-        this.events.emit("tool_call", { name: fc.name, args: displayArgs });
+        this.events.emit("tool_call", { name: fc.name, args: displayArgs, callId: fc.id });
       }
 
       const toolResults = await Promise.all(
@@ -184,6 +190,7 @@ export class Chat {
           name: fc.name,
           output: displayOutput,
           isError: !!toolResult.error,
+          callId: fc.id,
         });
 
         toolParts.push({
