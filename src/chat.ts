@@ -2,10 +2,11 @@ import { ModelClient } from "./model/client.js";
 import type { Message } from "./model/providers/types.js";
 import type { Part, FunctionCall } from "./model/providers/types.js";
 import { ToolRegistry, ToolDefinition } from "./tools/tool-registry.js";
-import { getProjectContext, formatProjectContext } from "./project-context.js";
+import { getProjectContext, formatProjectContext, getRuntimeNow } from "./project-context.js";
 import { ChatCompressService, CompressionStatus } from "./context/chat-compress-service.js";
 import type { ChatEventBus } from "./chat-events.js";
 import type { BackgroundTaskManager, BackgroundTaskInfo } from "./background-task-manager.js";
+import type { ChatHistoryManager } from "./chat-history-manager.js";
 
 export interface ChatOptions {
   /** 最大工具调用轮数（默认 100） */
@@ -16,12 +17,21 @@ export interface ChatOptions {
   bgManager?: BackgroundTaskManager;
   /** 指定使用的模型名称 (可选) */
   model?: string;
+  /** 聊天记录管理器（可选） */
+  historyManager?: ChatHistoryManager;
+  /** 在日期窗口内最多注入多少条历史；不传表示注入窗口内全部记录 */
+  historyLimit?: number;
+  /** 启动时注入最近多少天的历史（默认 10 天） */
+  historyDays?: number;
 }
+
+export type SystemPromptSource = string | (() => string);
+type CurrentTurnKind = "user" | "system";
 
 export class Chat {
   private history: Message[] = [];
   private client: ModelClient;
-  private systemPrompt: string;
+  private systemPromptSource: SystemPromptSource;
   private toolRegistry?: ToolRegistry;
   private compressService: ChatCompressService;
   private maxRounds: number;
@@ -30,21 +40,30 @@ export class Chat {
   private pendingBgResults: BackgroundTaskInfo[] = [];
   private model?: string;
   private bgTaskCompleteHandler?: (info: BackgroundTaskInfo) => void;
+  private historyManager?: ChatHistoryManager;
+  private readonly initialHistoryContext: string;
 
   constructor(
     client: ModelClient,
-    systemPrompt: string,
+    systemPrompt: SystemPromptSource,
     toolRegistry: ToolRegistry,
     options: ChatOptions
   ) {
     this.client = client;
-    this.systemPrompt = systemPrompt;
+    this.systemPromptSource = systemPrompt;
     this.toolRegistry = toolRegistry;
     this.events = options.events;
     this.bgManager = options.bgManager;
     this.compressService = new ChatCompressService(client, this.events);
     this.maxRounds = options.maxRounds ?? 100;
     this.model = options.model;
+    this.historyManager = options.historyManager;
+    this.initialHistoryContext =
+      this.historyManager?.formatForModelContext({
+        days: options.historyDays ?? 10,
+        limit: options.historyLimit,
+        now: getRuntimeNow(),
+      }) ?? "";
 
     if (this.bgManager) {
       this.bgTaskCompleteHandler = (info) => {
@@ -55,14 +74,12 @@ export class Chat {
   }
 
   /**
-   * 实时获取项目信息并构建带上下文的消息列表。
-   * 每轮对话都会重新获取，确保时间戳等信息是最新的。
+   * 构建消息列表。易变的运行时信息会贴近当前用户消息，
+   * 避免破坏前缀缓存。
    */
   private buildMessages(): Message[] {
-    const projectContext = formatProjectContext(getProjectContext());
     return [
-      { role: "user", parts: [{ text: projectContext }] },
-      { role: "model", parts: [{ text: "Understood. I have the project context." }] },
+      ...this.buildInitialHistoryMessages(),
       ...this.history,
     ];
   }
@@ -110,6 +127,14 @@ export class Chat {
   }
 
   async send(text: string): Promise<string> {
+    return this.sendTurn(text, "user");
+  }
+
+  async sendSystem(text: string): Promise<string> {
+    return this.sendTurn(text, "system");
+  }
+
+  private async sendTurn(text: string, kind: CurrentTurnKind): Promise<string> {
     // Inject any completed background task results into history
     this.drainPendingBackgroundResults();
 
@@ -119,7 +144,8 @@ export class Chat {
       this.history = compression.newHistory;
     }
 
-    this.history.push({ role: "user", parts: [{ text }] });
+    const userText = text;
+    this.history.push({ role: "user", parts: [{ text: this.formatCurrentTurn(userText, kind) }] });
 
     const tools = this.getToolDeclarations();
 
@@ -134,7 +160,7 @@ export class Chat {
       let functionCalls: FunctionCall[] = [];
 
       const stream = this.client.streamMessage(messages, {
-        systemInstruction: this.systemPrompt,
+        systemInstruction: this.getSystemPrompt(),
         tools: tools.length > 0 ? tools : undefined,
         model: this.model,
       });
@@ -163,6 +189,12 @@ export class Chat {
       this.history.push({ role: "model", parts: modelParts });
 
       if (functionCalls.length === 0) {
+        if (kind === "system") {
+          this.historyManager?.append({ role: "system", text: userText });
+          this.historyManager?.append({ role: "assistant", text: fullText });
+        } else {
+          this.historyManager?.appendTurn(userText, fullText);
+        }
         return fullText;
       }
 
@@ -215,12 +247,42 @@ export class Chat {
     return this.toolRegistry.list();
   }
 
+  private getSystemPrompt(): string {
+    return typeof this.systemPromptSource === "function"
+      ? this.systemPromptSource()
+      : this.systemPromptSource;
+  }
+
   getHistory(): ReadonlyArray<Message> {
     return this.history;
   }
 
   clear(): void {
     this.history = [];
+  }
+
+  private formatCurrentTurn(text: string, kind: CurrentTurnKind): string {
+    const label = kind === "system" ? "System message:" : "User message:";
+    return [
+      "<current-turn>",
+      formatProjectContext(getProjectContext()),
+      "",
+      label,
+      text,
+      "</current-turn>",
+    ].join("\n");
+  }
+
+  private buildInitialHistoryMessages(): Message[] {
+    if (!this.initialHistoryContext) return [];
+
+    return [
+      { role: "user", parts: [{ text: this.initialHistoryContext }] },
+      {
+        role: "model",
+        parts: [{ text: "Understood. I will treat these as timestamped historical chat records." }],
+      },
+    ];
   }
 
   /**

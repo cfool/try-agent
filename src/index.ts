@@ -10,10 +10,16 @@ const argv = await yargs(hideBin(process.argv))
     type: "string",
     describe: "Model to use (overrides MODEL env var)",
   })
+  .option("prompt", {
+    alias: "p",
+    type: "string",
+    describe: "System prompt file name under src/prompts (without .md)",
+  })
   .help()
   .alias("h", "help")
   .parse();
 
 await startApp({
   model: argv.model,
+  prompt: argv.prompt,
 });

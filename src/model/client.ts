@@ -74,22 +74,28 @@ export class ModelClient {
 
 const client = new ModelClient();
 
-// Register available providers based on env vars
+// Register available providers based on env vars.
+// DeepSeek V4 Flash is registered first so it becomes the default model when available.
+const deepseekKey = process.env.DEEPSEEK_API_KEY;
+if (deepseekKey) {
+  client.registerModel({
+    name: 'deepseek-v4-flash',
+    alias: 'DeepSeek-V4-Flash',
+    provider: new DeepSeekProvider({ apiKey: deepseekKey, model: 'deepseek-v4-flash' })
+  });
+  client.registerModel({
+    name: 'deepseek-v4-pro',
+    alias: 'DeepSeek-V4-Pro',
+    provider: new DeepSeekProvider({ apiKey: deepseekKey, model: 'deepseek-v4-pro' })
+  });
+}
+
 const geminiKey = process.env.GEMINI_API_KEY;
 if (geminiKey) {
   client.registerModel({
     name: 'gemini-3-flash-preview',
     alias: 'Gemini-3-Flash',
     provider: new GeminiProvider({ apiKey: geminiKey, model: 'gemini-3-flash-preview' }),
-  });
-}
-
-const deepseekKey = process.env.DEEPSEEK_API_KEY;
-if (deepseekKey) {
-  client.registerModel({
-    name: 'deepseek-v3.2',
-    alias: 'DeepSeek-V3.2',
-    provider: new DeepSeekProvider({ apiKey: deepseekKey, model: 'deepseek-chat' })
   });
 }
 

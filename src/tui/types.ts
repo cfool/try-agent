@@ -7,6 +7,8 @@ import type { SkillLoader } from "../skills/skill-loader.js";
 import type { ChatEventBus } from "../chat-events.js";
 import type { BackgroundTaskManager } from "../background-task-manager.js";
 import type { SlashCommandRegistry } from "./slash-commands.js";
+import type { ChatHistoryManager } from "../chat-history-manager.js";
+import type { SystemPromptSource } from "../chat.js";
 
 export type MessageType =
   | "user"
@@ -53,8 +55,9 @@ export interface AppContext {
   subAgentRegistry: SubAgentRegistry;
   skillRegistry: SkillRegistry;
   skillLoader: SkillLoader;
-  systemPrompt: string;
+  systemPrompt: SystemPromptSource;
   events: ChatEventBus;
   bgManager: BackgroundTaskManager;
   commands: SlashCommandRegistry;
+  historyManager: ChatHistoryManager;
 }

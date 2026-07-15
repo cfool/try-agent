@@ -10,6 +10,7 @@ interface UseChatReturn {
   modelName: string;
   backgroundTasks: BackgroundTaskInfo[];
   sendMessage: (text: string) => void;
+  sendSystemMessage: (text: string) => void;
   newChat: () => void;
   switchModel: (model: string) => void;
   addSystemMessage: (text: string) => void;
@@ -58,6 +59,7 @@ export function useChat(ctx: AppContext): UseChatReturn {
     new Chat(ctx.client, ctx.systemPrompt, ctx.registry, {
       events: ctx.events,
       bgManager: ctx.bgManager,
+      historyManager: ctx.historyManager,
     })
   );
 
@@ -84,14 +86,17 @@ export function useChat(ctx: AppContext): UseChatReturn {
    * This is extracted so it can be called both by user input and by bg-task notifications.
    */
   const doSend = useCallback(
-    (text: string, displayType: MessageType = "user") => {
+    (text: string, displayType: MessageType = "user", turnType: "user" | "system" = "user") => {
       addMessage(displayType, text);
       setLoading(true);
       loadingRef.current = true;
       streamingIdRef.current = null;
 
-      chatRef.current
-        .send(text)
+      const sendPromise = turnType === "system"
+        ? chatRef.current.sendSystem(text)
+        : chatRef.current.send(text);
+
+      sendPromise
         .then(() => {
           streamingIdRef.current = null;
         })
@@ -118,7 +123,7 @@ export function useChat(ctx: AppContext): UseChatReturn {
     if (pending.length === 0) return;
 
     const text = pending.map(formatBgTaskResult).join("\n\n");
-    doSend(`[System] Background task(s) completed:\n${text}`, "system");
+    doSend(`[System] Background task(s) completed:\n${text}`, "system", "system");
   }, [doSend]);
 
   useEffect(() => {
@@ -179,7 +184,7 @@ export function useChat(ctx: AppContext): UseChatReturn {
       } else {
         // Model is idle — send a notification turn immediately
         const text = formatBgTaskResult(e.task);
-        doSend(`[System] Background task completed:\n${text}`, "system");
+        doSend(`[System] Background task completed:\n${text}`, "system", "system");
       }
     };
 
@@ -207,11 +212,19 @@ export function useChat(ctx: AppContext): UseChatReturn {
     [doSend]
   );
 
+  const sendSystemMessage = useCallback(
+    (text: string) => {
+      doSend(text, "system", "system");
+    },
+    [doSend]
+  );
+
   const newChat = useCallback(() => {
     chatRef.current.dispose();
     chatRef.current = new Chat(ctx.client, ctx.systemPrompt, ctx.registry, {
       events: ctx.events,
       bgManager: ctx.bgManager,
+      historyManager: ctx.historyManager,
     });
     setMessages([]);
     addMessage("system", "--- New chat started ---");
@@ -245,6 +258,7 @@ export function useChat(ctx: AppContext): UseChatReturn {
     modelName,
     backgroundTasks,
     sendMessage,
+    sendSystemMessage,
     newChat,
     switchModel,
     addSystemMessage,

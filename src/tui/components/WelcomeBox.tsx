@@ -10,15 +10,15 @@ export const WelcomeBox: React.FC = () => (
     paddingY={1}
   >
     <Text bold color="cyan">
-      Try Agent — AI 命令行智能体
+      模拟聊天机器人
     </Text>
     <Text> </Text>
     <Text>
-      一个可运行的 AI Agent，支持多模型切换、工具调用、MCP 协议、Sub-Agent 协作与 Skill 扩展。
+      已进入聊天界面。聊天记录会自动追加到本地日志，可按日期或关键字检索。
     </Text>
     <Text> </Text>
     <Text dimColor>
-      输入消息开始对话，输入 / 查看可用命令
+      输入消息开始对话；使用 /history 查看记录，/search 搜索记录。
     </Text>
   </Box>
 );
